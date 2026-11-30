@@ -2,13 +2,13 @@
 
 Flight controls, system identification, machine learning and flight test. Built with [Astro](https://astro.build) and deployed to GitHub Pages.
 
-Live at **https://makkargaurav.github.io/gauravmakkar.github.io/** (see "Address" below to get a cleaner URL).
+Live at **https://makkargaurav.github.io/**.
 
 ## Run it locally
 
 ```bash
 npm install
-npm run dev      # http://localhost:4321/gauravmakkar.github.io/
+npm run dev      # http://localhost:4321/
 ```
 
 Drafts show up in `npm run dev` and are left out of the published site.
@@ -52,8 +52,5 @@ One-time setup: **Settings → Pages → Build and deployment → Source: GitHub
 
 ## Address
 
-The repo name is `gauravmakkar.github.io` under the `makkargaurav` account, so GitHub serves it at
-`makkargaurav.github.io/gauravmakkar.github.io/`. For a cleaner address, either:
-
-- rename the repo to `makkargaurav.github.io` and set `BASE` to `'/'` in `astro.config.mjs`, or
-- add a custom domain (Settings → Pages → Custom domain), set `SITE` to it and `BASE` to `'/'`.
+The repo is named `makkargaurav.github.io`, so GitHub serves it at https://makkargaurav.github.io/.
+To use a custom domain instead, add it under Settings → Pages → Custom domain and set `SITE` in `astro.config.mjs`.
