@@ -1,0 +1,146 @@
+---
+---
+<div class="inst">
+  <div class="fig" id="fig" tabindex="0" aria-label="Flyable aircraft. Use the up and down arrow keys, W and S, or drag up and down to fly. Touching the controls disconnects the autopilot." role="application">
+   <canvas id="cv"></canvas>
+   <div class="tag mono" id="tag">TP-02 · altitude hold through gusts</div>
+   <div class="toast" id="toast" aria-live="polite"></div>
+   <button class="start" id="start" hidden>Start flying</button>
+  </div>
+  <div class="side">
+   <h3>Airframe</h3>
+   <div class="seg two" id="aseg" role="group" aria-label="Airframe"><button data-a="0">Fixed-wing</button><button data-a="1">Multirotor</button></div>
+   <h3>Flight control mode</h3>
+   <div class="seg" id="mseg" role="group" aria-label="Flight control mode">
+    <button data-m="0">Manual</button><button data-m="1">Autopilot</button><button data-m="2">Autopilot + ML</button>
+   </div>
+   <p class="hint" id="hint"></p>
+   <label class="row" for="gk"><span>Gust intensity</span><output id="ogk"></output><input type="range" id="gk" min="0.3" max="2" step="0.05" value="1"></label>
+   <div class="read">
+    <div><span>Alt. error RMS</span><strong id="rr">–</strong></div>
+    <div><span>Inside ±5 m</span><strong id="ri">–</strong></div>
+    <div><span>Gust now</span><strong id="rg">–</strong></div>
+    <div><span id="rel">Control</span><strong id="re">–</strong></div>
+   </div>
+   <div class="bars" id="bars" aria-label="Altitude error by mode, lower is better"></div>
+   <div class="btns"><button id="pause">Pause</button><button id="reset">Reset</button></div>
+  </div>
+ </div>
+<script is:inline>
+{
+/* core sim: longitudinal point model flying through a spatial gust field */
+const V=40,dt=1/120;
+function mkRng(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+function mkGusts(seed,len){const r=mkRng(seed),g=[];let x=250;while(x<len){const L=60+r()*140,A=(r()<.5?-1:1)*(3+r()*6);g.push({x,L,A});x+=L+120+r()*260}return g}
+function gustAt(G,x,k){let w=0;for(const g of G){if(x<g.x)break;if(x<g.x+g.L)w+=g.A/2*(1-Math.cos(2*Math.PI*(x-g.x)/g.L))}
+ w+=0.8*Math.sin(x*.031)+0.5*Math.sin(x*.077+1)+0.3*Math.sin(x*.19+2);return w*k}
+function mkState(){return{x:0,h:0,vz:0,th:0,q:0,de:0,tgt:0,t:0,turb:0}}
+/* multirotor vertical channel: h'' = u + 0.6(w - h'), u = thrust accel with motor lag */
+const VQ=15;
+function stepQuad(s,G,k,mode,stick,noise){
+ s.turb+=(-0.8*s.turb)*dt+noise()*0.9*Math.sqrt(dt);
+ const w=gustAt(G,s.x,k)+s.turb*k;let uc;
+ if(mode===0)uc=stick*7;
+ else{uc=1.44*(s.tgt-s.h)-1.32*s.vz;if(mode===2){const wp=gustAt(G,s.x+VQ*0.3,k)*(1+noise()*.3);uc+=-0.6*wp+0.2*0}}
+ uc=Math.max(-8,Math.min(8,uc));s.de+=(uc-s.de)*Math.min(1,dt/0.08);
+ s.vz+=(s.de+0.6*(w-s.vz))*dt;s.h+=s.vz*dt;s.th=-0.14+s.de*0.02;s.x+=VQ*dt;s.t+=dt;return w}
+/* mode: 0 manual, 1 autopilot, 2 autopilot + gust predictor */
+function stepSim(s,G,k,mode,stick,noise){
+ s.turb+=(-0.8*s.turb)*dt+noise()*0.9*Math.sqrt(dt);
+ const w=gustAt(G,s.x,k)+s.turb*k;let de;
+ if(mode===0)de=stick*0.35;
+ else{let thc=0.0208*(s.tgt-s.h)-0.0083*s.vz;
+  if(mode===2){const wp=gustAt(G,s.x+V*0.45,k)*(1+noise()*.3);thc+=-wp/V}
+  thc=Math.max(-.3,Math.min(.3,thc));de=3*(thc-s.th)-0.6*s.q}
+ de=Math.max(-.6,Math.min(.6,de));s.de=de;
+ s.q+=(-2*s.q-1.5*s.th+6*de-0.02*w)*dt;s.th+=s.q*dt;
+ s.vz+=1.2*(V*s.th+w-s.vz)*dt;s.h+=s.vz*dt;s.x+=V*dt;s.t+=dt;return w}
+const cv=$('cv'),ctx=cv.getContext('2d'),fig=$('fig');
+const probe=document.createElement('i');probe.hidden=true;document.body.append(probe);
+const col=v=>{probe.style.color=`var(${v})`;return getComputedStyle(probe).color};
+const TOL=5,VIEW=30,NAMES=['Manual','Autopilot','Autopilot + ML'];
+const HINTS=['You have the stick. Up or W pulls the nose up, down or S pushes it. Or drag up and down on the sky.','Altitude hold: an outer altitude loop commands pitch, an inner loop flies it. It reacts after a gust hits.','A learned model reads the air ahead and feeds forward before the gust arrives. Touch the stick to take over.'];
+const G=mkGusts(11,1e6);
+let af=0,s=mkState(),mode=-1,k=1,stick=0,stickT=0,paused=false,trail=[],win=[],scores=[null,null,null],toastT=0,keys={},drag=null,visible=true;
+const rng=mkRng(5),noise=()=>(rng()-.5)*3.4;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function bench(m){const t=mkState(),r=mkRng(9),nz=()=>(r()-.5)*3.4;let e=0;const n=120*20;for(let i=0;i<n;i++){(af?stepQuad:stepSim)(t,G,k,m,0,nz);e+=t.h**2}return Math.sqrt(e/n)}
+function benchAll(){scores[1]=bench(1);scores[2]=bench(2);renderBars()}
+function renderBars(){const mx=Math.max(...scores.filter(v=>v!=null),1);
+ $('bars').innerHTML='<p>Altitude error by mode, lower is better</p>'+scores.map((v,i)=>`<div class="${i===mode?'cur':''}"><span>${NAMES[i]}</span><i><b style="width:${v==null?0:Math.max(3,v/mx*100).toFixed(0)}%"></b></i><em>${v==null?'fly 10 s':v.toFixed(1)+' m'}</em></div>`).join('')}
+function toast(t){$('toast').textContent=t;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('on'),1800)}
+function setMode(m,why){if(m===mode&&!why)return;mode=m;win=[];s.tgt=m?s.h*0+s.tgt:s.tgt;
+ for(const b of document.querySelectorAll('#mseg button'))b.setAttribute('aria-pressed',+b.dataset.m===m);
+ $('hint').textContent=m===0&&af?'You have the throttle. Up or W adds thrust, down or S cuts it. Or drag up and down on the sky.':HINTS[m];if(why)toast(why);renderBars()}
+for(const b of document.querySelectorAll('#mseg button'))b.onclick=()=>{setMode(+b.dataset.m);toast(NAMES[+b.dataset.m]+' engaged')};
+$('gk').oninput=()=>{k=+$('gk').value;$('ogk').textContent=k.toFixed(2)+'×';scores[0]=null;benchAll()};
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause'};
+const setAf=a=>{af=a;for(const b of document.querySelectorAll('#aseg button'))b.setAttribute('aria-pressed',+b.dataset.a===a);s=mkState();trail=[];win=[];scores=[null,null,null];benchAll();const m=mode;mode=-1;setMode(m)};
+for(const b of document.querySelectorAll('#aseg button'))b.onclick=()=>{setAf(+b.dataset.a);toast((af?'Multirotor':'Fixed-wing')+' ready')};
+$('reset').onclick=()=>{s=mkState();trail=[];win=[];scores[0]=null;renderBars();setMode(1,'Reset, autopilot engaged')};
+$('start').onclick=()=>{paused=false;$('start').hidden=true;$('pause').textContent='Pause';fig.focus()};
+function takeOver(){if(mode!==0)setMode(0,'Autopilot disconnected. You have control')}
+const UP=['ArrowUp','w','W'],DN=['ArrowDown','s','S'];
+addEventListener('keydown',e=>{const inFig=document.activeElement===fig,ws=e.key.toLowerCase()==='w'||e.key.toLowerCase()==='s';
+ if(!(inFig||(ws&&visible&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName))))return;
+ if(UP.includes(e.key)||DN.includes(e.key)){e.preventDefault();keys[UP.includes(e.key)?'u':'d']=1;takeOver()}});
+addEventListener('keyup',e=>{if(UP.includes(e.key))keys.u=0;if(DN.includes(e.key))keys.d=0});
+fig.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;fig.focus();drag={y:e.clientY};fig.setPointerCapture(e.pointerId);takeOver()});
+fig.addEventListener('pointermove',e=>{if(drag)stickT=Math.max(-1,Math.min(1,(drag.y-e.clientY)/70))});
+const end=()=>{drag=null;stickT=0};fig.addEventListener('pointerup',end);fig.addEventListener('pointercancel',end);
+new IntersectionObserver(es=>{visible=es[0].isIntersecting}).observe(fig);
+function terrain(x){return -VIEW+4+3*Math.sin(x*.012)+2*Math.sin(x*.031+1)+1.2*Math.sin(x*.07)}
+function step(){if(!drag)stickT=(keys.u?1:0)-(keys.d?1:0);stick+=(stickT-stick)*0.12;
+ const w=(af?stepQuad:stepSim)(s,G,k,mode,stick,noise);
+ if(s.h>VIEW-2){s.h=VIEW-2;s.vz=Math.min(0,s.vz)}const fl=terrain(s.x)+3;if(s.h<fl){s.h=fl;s.vz=Math.max(0,s.vz);toast('Too low! Pull up')}
+ trail.push([s.x,s.h]);if(trail.length>900)trail.shift();
+ win.push(s.h-s.tgt);if(win.length>1200)win.shift();
+ if(win.length===1200&&Math.round(s.t*120)%120===0){const r=Math.sqrt(win.reduce((a,v)=>a+v*v,0)/win.length);scores[mode]=r;renderBars()}
+ return w}
+let lastW=0;
+function draw(){const W=fig.clientWidth,H=fig.clientHeight,dpr=devicePixelRatio||1;
+ if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+ const ink=col('--ink'),mute=col('--mute'),line=col('--line'),panel=col('--panel'),or='#ff4f1a';
+ const ppm=Math.max(W,500)/(af?170:420),ax=W*.3,X=x=>ax+(x-s.x)*ppm,Y=h=>H/2-(h-s.tgt*0)/VIEW*(H/2-10);
+ const x0=s.x-ax/ppm,x1=s.x+(W-ax)/ppm;
+ ctx.strokeStyle=line;ctx.lineWidth=1;ctx.globalAlpha=.6;
+ for(let gx=Math.ceil(x0/25)*25;gx<x1;gx+=25){ctx.beginPath();ctx.moveTo(X(gx),0);ctx.lineTo(X(gx),H);ctx.stroke()}
+ for(let gh=-VIEW;gh<=VIEW;gh+=10){ctx.beginPath();ctx.moveTo(0,Y(gh));ctx.lineTo(W,Y(gh));ctx.stroke()}ctx.globalAlpha=1;
+ for(const g of G){if(g.x>x1)break;if(g.x+g.L<x0)continue;const a=Math.min(1,Math.abs(g.A*k)/9);
+  ctx.fillStyle=`rgba(255,79,26,${(0.05+a*.13).toFixed(3)})`;ctx.fillRect(X(g.x),0,g.L*ppm,H);
+  ctx.strokeStyle=`rgba(255,79,26,${(0.35+a*.5).toFixed(3)})`;ctx.lineWidth=2;const cx=X(g.x+g.L/2),d=g.A>0?-1:1;
+  for(const yy of[.25,.5,.75]){const y0=H*yy-d*14;ctx.beginPath();ctx.moveTo(cx,y0);ctx.lineTo(cx,y0+d*28);ctx.moveTo(cx-6,y0+d*21);ctx.lineTo(cx,y0+d*28);ctx.lineTo(cx+6,y0+d*21);ctx.stroke()}}
+ ctx.fillStyle='rgba(255,79,26,.07)';ctx.fillRect(0,Y(s.tgt+TOL),W,Y(s.tgt-TOL)-Y(s.tgt+TOL));
+ ctx.setLineDash([6,6]);ctx.strokeStyle=mute;ctx.lineWidth=1;for(const d of[TOL,-TOL]){ctx.beginPath();ctx.moveTo(0,Y(s.tgt+d));ctx.lineTo(W,Y(s.tgt+d));ctx.stroke()}ctx.setLineDash([]);
+ ctx.fillStyle=mute;ctx.font='12px "IBM Plex Mono",monospace';if(W>460)ctx.fillText('±5 m test tolerance',W-150,Y(s.tgt+TOL)-6);
+ ctx.beginPath();for(let x=Math.floor(x0);x<=x1+4;x+=4){const p=[X(x),Y(terrain(x))];x===Math.floor(x0)?ctx.moveTo(...p):ctx.lineTo(...p)}
+ ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.closePath();ctx.fillStyle=line;ctx.fill();
+ if(mode===2){const px=X(s.x+(af?VQ*.3:V*.45));ctx.strokeStyle=or;ctx.lineWidth=2;ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(px,Y(s.h)-40);ctx.lineTo(px,Y(s.h)+40);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle=or;ctx.font='500 12px "IBM Plex Mono",monospace';ctx.fillText('predictor look-ahead',px+6,Y(s.h)-30)}
+ ctx.lineWidth=2.4;ctx.lineCap='round';for(let i=1;i<trail.length;i++){const a=trail[i-1],b=trail[i];ctx.strokeStyle=Math.abs(b[1]-s.tgt)>TOL?or:ink;ctx.beginPath();ctx.moveTo(X(a[0]),Y(a[1]));ctx.lineTo(X(b[0]),Y(b[1]));ctx.stroke()}
+ const sc=Math.min(1.7,Math.max(1,W/520));ctx.save();ctx.translate(ax,Y(s.h));ctx.rotate(-s.th);ctx.scale(sc,sc);
+ ctx.fillStyle='rgba(0,0,0,.12)';ctx.beginPath();ctx.ellipse(0,14,40,4,0,0,7);ctx.fill();
+ if(af){ctx.fillStyle=ink;ctx.fillRect(-26,-3,52,5);ctx.fillRect(-8,-7,16,9);ctx.fillStyle=or;ctx.fillRect(-5,2,10,3);
+  for(const u of[-24,24]){ctx.fillRect(u-1.5,-10,3,8);ctx.globalAlpha=.55;ctx.fillStyle=ink;ctx.beginPath();ctx.ellipse(u,-11,15,2.4,0,0,7);ctx.fill();ctx.globalAlpha=1;ctx.fillStyle=or}
+  ctx.fillStyle=ink;ctx.fillRect(-14,2,2,7);ctx.fillRect(12,2,2,7);ctx.fillRect(-17,9,8,1.5);ctx.fillRect(9,9,8,1.5)}
+ else{
+ ctx.fillStyle=ink;ctx.beginPath();ctx.moveTo(38,0);ctx.quadraticCurveTo(28,-6,10,-6);ctx.lineTo(-28,-3);ctx.lineTo(-38,-18);ctx.lineTo(-43,-18);ctx.lineTo(-40,2);ctx.lineTo(8,4);ctx.quadraticCurveTo(30,4,38,0);ctx.fill();
+ ctx.fillStyle=or;ctx.fillRect(-6,-1,22,3.5);
+ ctx.save();ctx.translate(-40,0);ctx.rotate(s.de*.8);ctx.fillStyle=or;ctx.fillRect(-10,-1.5,10,3);ctx.restore();
+ }
+ ctx.restore();
+ ctx.fillStyle=panel;ctx.globalAlpha=.85;ctx.fillRect(ax-46,Y(s.h)+28,92,22);ctx.globalAlpha=1;ctx.fillStyle=ink;ctx.font='500 13px "IBM Plex Mono",monospace';ctx.textAlign='center';
+ ctx.fillText(`${(s.h-s.tgt>=0?'+':'')}${(s.h-s.tgt).toFixed(1)} m`,ax,Y(s.h)+44);ctx.textAlign='left';
+ $('tag').textContent=`TP-02 · ${af?'multirotor':'fixed-wing'} altitude hold through gusts · ${NAMES[mode]}`;
+ if(win.length>60){const r=Math.sqrt(win.reduce((a,v)=>a+v*v,0)/win.length),inn=win.filter(v=>Math.abs(v)<=TOL).length/win.length;$('rr').textContent=r.toFixed(1)+' m';$('ri').textContent=(inn*100).toFixed(0)+'%'}
+ $('rg').textContent=(lastW>=0?'+':'')+lastW.toFixed(1)+' m/s';$('re').textContent=af?(s.de/9.81*100).toFixed(0)+'% thr':(s.de*57.3).toFixed(1)+'°'}
+$('ogk').textContent='1.00×';setAf(0);setMode(1);
+for(let i=0;i<120*4;i++)lastW=step();
+let last=performance.now();
+function loop(now){const n=Math.min(8,Math.round((now-last)/1000/dt));last=now;if(!paused&&visible)for(let i=0;i<n;i++)lastW=step();draw();requestAnimationFrame(loop)}
+if(reduce){paused=true;$('start').hidden=false;$('pause').textContent='Resume'}
+const ro=new ResizeObserver(draw);ro.observe(fig);
+requestAnimationFrame(loop);
+}
+</script>

@@ -1,0 +1,44 @@
+---
+import '../styles/global.css';
+import fs from 'node:fs';
+import { u } from '../lib/u.js';
+const { title = 'Gaurav Makkar, flight controls', description = 'Flight controls engineer: control laws, system identification, machine learning and flight test for drones, eVTOLs and fixed-wing aircraft.' } = Astro.props;
+export const hasCV = fs.existsSync('public/Gaurav-Makkar-CV.pdf');
+const canonical = new URL(Astro.url.pathname, Astro.site);
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title}</title>
+<meta name="description" content={description}>
+<link rel="canonical" href={canonical}>
+<meta property="og:type" content="website">
+<meta property="og:title" content={title}>
+<meta property="og:description" content={description}>
+<meta property="og:url" content={canonical}>
+<meta name="twitter:card" content="summary">
+<link rel="icon" href={u('favicon.svg')} type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script is:inline>
+/* shared helpers for the interactive figures */
+window.$=id=>document.getElementById(id);
+window.mkRng=seed=>{let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}};
+window.reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+window.col=(()=>{let p;return v=>{if(!p){p=document.createElement('i');p.hidden=true;document.body.append(p)}p.style.color=`var(${v})`;return getComputedStyle(p).color}})();
+new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true});
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<nav><div class="wrap"><a class="brand" href={u('/')}><b>Gaurav Makkar<i>.</i></b></a><a href={u('/#work')}>Test cards</a><a href={u('/#motorout')}>Motor-out</a><a href={u('/#log')}>Flight log</a><a href={u('notebook/')}>Notebook</a><a href={u('/#contact')}>Contact</a>{hasCV && <a class="cv" href={u('Gaurav-Makkar-CV.pdf')} download>CV ↓</a>}</div></nav>
+<main id="main"><slot /></main>
+<section class="band contact" id="contact"><div class="wrap">
+ <div><h2>Request a test slot</h2><p>Open to flight controls, GNC and flight test roles, and to research collaborations.</p></div>
+ <div><a href="mailto:gauravmakkar.mait@gmail.com">gauravmakkar.mait@gmail.com</a><a href="https://www.linkedin.com/in/gaurav-makkar15">LinkedIn</a>{hasCV && <a href={u('Gaurav-Makkar-CV.pdf')} download>CV (PDF)</a>}</div>
+</div></section>
+</body>
+</html>

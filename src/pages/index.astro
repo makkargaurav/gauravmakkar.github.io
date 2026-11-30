@@ -1,0 +1,82 @@
+---
+import Base, { hasCV } from '../layouts/Base.astro';
+import FlyByWire from '../components/FlyByWire.astro';
+import MotorOut from '../components/MotorOut.astro';
+import { cards, FILTERS, skills, log, AFN, ico } from '../data/site.js';
+import { getCollection } from 'astro:content';
+import { u } from '../lib/u.js';
+const posts = (await getCollection('notebook', p => import.meta.env.DEV || !p.data.draft))
+  .sort((a, b) => Number(b.data.featured) - Number(a.data.featured) || b.data.date - a.data.date);
+const fmt = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+---
+<Base>
+<section class="band"><div class="wrap hero">
+ <div>
+  <h1>I make aircraft know where they are, and fly where they should.</h1>
+  <p class="lede">Flight controls engineer with a PhD from RPI. I design control laws, system-ID tools and learning-based models for drones, eVTOLs and fixed-wing aircraft, and then I flight-test them. Pick a fixed-wing or a multirotor, take the stick and hold altitude through the gusts. Then hand it to the autopilot, and to the autopilot with a learned gust predictor, and compare.</p>
+  <div class="btns">{hasCV && <a class="btn p" href={u('Gaurav-Makkar-CV.pdf')} download>Download CV (PDF)</a>}<a class="btn" href={u('notebook/')}>Read the notebook</a></div>
+ </div>
+ <FlyByWire />
+</div></section>
+
+<section class="band" id="work"><div class="wrap">
+ <h2>Test cards</h2>
+ <p class="lede" style="margin:0 0 24px">Each project is written up the way a flight test point is: what we set out to prove, how, and what the data said.</p>
+ <div class="seg fil" id="fil" role="group" aria-label="Filter by airframe">
+  {FILTERS.map(([k, l]) => <button data-f={k} aria-pressed={k === 'all' ? 'true' : 'false'}>{l}</button>)}
+ </div>
+ <div class="cards" id="cards">
+  {cards.map(c => (
+   <article class="card" data-grp={c.grp}>
+    <header><span class="mono">{c.id}</span><span class="af"><Fragment set:html={c.af.map(a => ico(a)).join('')} />{AFN[c.af[0]]}{c.af.length > 1 ? ' +1' : ''}</span><span class={`pill ${/Flown|Industry|Award/.test(c.st) ? 'ok' : ''}`}>{c.st}</span></header>
+    <h3>{c.t}</h3>
+    <dl><dt>Objective</dt><dd>{c.o}</dd><dt>Method</dt><dd>{c.m}</dd><dt>Result</dt><dd>{c.r}</dd><dt>Where</dt><dd>{c.v}</dd></dl>
+    {c.link && <a class="clink" href={u(c.link[0])}>{c.link[1]} →</a>}
+   </article>
+  ))}
+ </div>
+ <p class="note">Status tags: Flown means flight-tested; Published means analysis or simulation work presented at a forum.</p>
+ <script is:inline>
+ {const f=document.getElementById('fil');f.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.f;
+  for(const x of f.querySelectorAll('button'))x.setAttribute('aria-pressed',x===b);
+  for(const c of document.querySelectorAll('#cards .card'))c.classList.toggle('hide',k!=='all'&&c.dataset.grp!==k)})}
+ </script>
+</div></section>
+
+<section class="band" id="motorout"><div class="wrap">
+ <h2>Lose a motor, keep flying</h2>
+ <p class="lede" style="margin:0 0 24px">Most of my flying has been on multirotors and eVTOLs, where a motor failure is a design case, not a surprise. Click a rotor to fail it. The allocator re-shares thrust across the motors that are left, within their limits, and tells you what the aircraft can still do.</p>
+ <MotorOut />
+</div></section>
+
+<section class="band" id="research"><div class="wrap">
+ <h2>Where control meets learning</h2>
+ <div class="skills">{skills.map(s => <div><h3>{s.h}</h3><p>{s.p}</p></div>)}</div>
+</div></section>
+
+<section class="band" id="log"><div class="wrap">
+ <h2>Flight log</h2>
+ <table class="stack"><thead><tr><th>Period</th><th>Role</th><th>Organisation</th><th>Airframes</th><th>Notes</th></tr></thead><tbody>
+  {log.map(r => <tr><td class="n">{r[0]}</td><td>{r[1]}</td><td>{r[2]}</td><td><span class="afs">{r[3].length ? r[3].map(a => <span class="af" title={AFN[a]}><Fragment set:html={ico(a)} />{AFN[a]}</span>) : 'Ride systems'}</span></td><td>{r[4]}</td></tr>)}
+ </tbody></table>
+ <div class="cred">
+  <div><h3>Education</h3><p>PhD, Mechanical Engineering, Rensselaer Polytechnic Institute, 2023. Thesis: learning-based model correction and data imputation for rotorcraft.</p><p>M.Tech, Mechanical Design, IIT Delhi, 2017.</p><p>B.Tech, Mechanical Engineering, Maharaja Agrasen Institute of Technology, 2015.</p></div>
+  <div><h3>Recognition</h3><p>1st place, Vertical Flight Society Design Competition, 2022.</p><p>Session co-chair, ICCAD 2023: predictive maintenance for urban and advanced air mobility.</p><p>Co-author, "A Framework for Flying Qualities Testing of Highly Automated VTOL Aircraft".</p></div>
+ </div>
+</div></section>
+
+<section class="band" id="notebook"><div class="wrap">
+ <h2>Notebook</h2>
+ <p class="lede" style="margin:0 0 24px">Short notes from the test site and the desk: what flight data taught me, and the tools I wish I had sooner. Some posts come with a figure you can play with.</p>
+ <div class="posts">
+  {posts.map(p => (
+   <article class="post">
+    <p class="mono rmeta">{p.data.draft ? 'Draft · ' : ''}{fmt(p.data.date)} · {p.data.minutes} min read</p>
+    <h3><a class="plink" href={u(`notebook/${p.id}/`)}>{p.data.title}</a></h3>
+    <p>{p.data.description}</p>
+    <p class="tags">{p.data.tags.map(t => <span class="pill">{t}</span>)}</p>
+   </article>
+  ))}
+ </div>
+</div></section>
+</Base>
