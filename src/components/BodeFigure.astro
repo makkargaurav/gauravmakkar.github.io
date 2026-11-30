@@ -1,0 +1,110 @@
+---
+---
+<div class="inst">
+  <div class="fig bfig" id="bfig" role="img" aria-label="Bode plot, magnitude above and phase below, against frequency in radians per second.">
+   <canvas id="bcv"></canvas>
+   <div class="tag mono" id="btag">Fig. 1 · roll axis frequency response</div>
+  </div>
+  <div class="side">
+   <div class="seg two" id="bseg" role="group" aria-label="Step"><button data-b="id">1. Identify</button><button data-b="de">2. Design</button></div>
+   <div id="bid">
+    <p class="hint">A chirp on the roll stick, 0.5 to 60 rad/s. Points fade where coherence is low, as you would screen them in CIFER.</p>
+    <div class="btns"><button class="p" id="sweep">Run frequency sweep</button></div>
+    <label class="chk"><input type="checkbox" id="corr"> Show ML-corrected model</label>
+    <div class="read"><div><span>Physics model error</span><strong id="ep">–</strong></div><div><span>Corrected model error</span><strong id="ec">–</strong></div></div>
+   </div>
+   <div id="bde" hidden>
+    <label class="row" for="bkp"><span>Proportional gain K<sub>p</sub></span><output id="obkp"></output><input type="range" id="bkp" min="0.2" max="2.5" step="0.05" value="1"></label>
+    <label class="row" for="bkd"><span>Rate gain K<sub>d</sub></span><output id="obkd"></output><input type="range" id="bkd" min="0" max="0.4" step="0.01" value="0.2"></label>
+    <div class="read">
+     <div class="sm"><span>On physics model</span><strong id="mp">–</strong></div>
+     <div class="sm"><span>On real aircraft</span><strong id="mt">–</strong></div>
+    </div>
+    <p class="status" id="bstat"></p>
+    <p class="hint">Spec: at least 45° phase margin and 6 dB gain margin, on the aircraft that actually flies.</p>
+   </div>
+   <div class="key"><span><i style="background:var(--mute)"></i>Physics model</span><span><i style="background:var(--ink)"></i>Flight data / real aircraft</span><span><i style="background:var(--or)"></i>Corrected model / margins</span></div>
+  </div>
+ </div>
+<p class="note">Illustrative models built for this post, shaped like a hexacopter roll axis. They are not flight data from my papers.</p>
+<script is:inline>
+{
+{
+const cm=(a,b)=>[a[0]*b[0]-a[1]*b[1],a[0]*b[1]+a[1]*b[0]],cd=(a,b)=>{const d=b[0]*b[0]+b[1]*b[1];return[(a[0]*b[0]+a[1]*b[1])/d,(a[1]*b[0]-a[0]*b[1])/d]};
+const Gphys=w=>cd([30,0],cm([0,w],[4,w]));
+function Gtrue(w){let g=cm(Gphys(w),[1.15,0]);g=cd(g,[1,0.06*w]);const wn=38,z=.25;g=cm(g,cd([wn*wn,0],[wn*wn-w*w,2*z*wn*w]));const d=0.025*w;return cm(g,[Math.cos(d),-Math.sin(d)])}
+const Cc=(w,kp,kd)=>{const dd=cd([0,kd*w],[1,0.02*w]);return[kp+dd[0],dd[1]]};
+const magdb=g=>20*Math.log10(Math.hypot(g[0],g[1]));
+function phs(gf,ws){let p=[],prev=-90;for(const w of ws){const g=gf(w);let a=Math.atan2(g[1],g[0])*180/Math.PI;while(a-prev>180)a-=360;while(a-prev<-180)a+=360;p.push(a);prev=a}return p}
+function margins(gf,ws){const m=ws.map(w=>magdb(gf(w))),p=phs(gf,ws);let wc=null,pm=null,w180=null,gm=null;
+ for(let i=1;i<ws.length;i++){if(wc===null&&m[i-1]>=0&&m[i]<0){const f=m[i-1]/(m[i-1]-m[i]);wc=ws[i-1]*Math.pow(ws[i]/ws[i-1],f);pm=180+p[i-1]+f*(p[i]-p[i-1])}
+  if(w180===null&&p[i-1]>=-180&&p[i]<-180){const f=(p[i-1]+180)/(p[i-1]-p[i]);w180=ws[i-1]*Math.pow(ws[i]/ws[i-1],f);gm=-(m[i-1]+f*(m[i]-m[i-1]))}}
+ return{wc,pm,w180,gm,m,p}}
+const W0=0.3,W1=150,WS=Array.from({length:360},(_,i)=>W0*Math.pow(W1/W0,i/359));
+const bf=$('bfig'),bc=$('bcv'),bx=bc.getContext('2d');
+let tab='id',showC=false,swp=1,swT=0,hx=null;
+/* simulated sweep data with coherence */
+const r=mkRng(21),gn=()=>{let u=0,v=0;while(!u)u=r();v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
+const DATA=Array.from({length:38},(_,i)=>{const w=0.5*Math.pow(120,i/37),g=Gtrue(w),q=(0.6/w)**2+(w/45)**2,coh=Math.max(.2,Math.min(.99,1-0.35*q));
+ const p=phs(Gtrue,[...WS.filter(x=>x<w),w]).pop();return{w,m:magdb(g)+gn()*0.6*(1+3*q),p:p+gn()*4*(1+3*q),coh}});
+const good=DATA.filter(d=>d.coh>=.6);
+const err=gf=>{const pts=good.filter(d=>d.w<=60);return Math.sqrt(pts.reduce((a,d)=>a+(magdb(gf(d.w))-d.m)**2,0)/pts.length)};
+$('ep').textContent=err(Gphys).toFixed(1)+' dB';$('ec').textContent=err(Gtrue).toFixed(1)+' dB';
+function setTab(t){tab=t;for(const b of document.querySelectorAll('#bseg button'))b.setAttribute('aria-pressed',b.dataset.b===t);$('bid').hidden=t!=='id';$('bde').hidden=t!=='de';bdraw()}
+for(const b of document.querySelectorAll('#bseg button'))b.onclick=()=>setTab(b.dataset.b);
+$('corr').onchange=e=>{showC=e.target.checked;bdraw()};
+$('sweep').onclick=()=>{swp=0;swT=performance.now();if(reduce)swp=1;bdraw();if(!reduce)requestAnimationFrame(sanim)};
+function sanim(now){swp=Math.min(1,(now-swT)/3200);bdraw();if(swp<1)requestAnimationFrame(sanim)}
+const kp=()=>+$('bkp').value,kd=()=>+$('bkd').value;
+function design(){$('obkp').textContent=kp().toFixed(2);$('obkd').textContent=kd().toFixed(2);
+ const a=margins(w=>cm(Cc(w,kp(),kd()),Gphys(w)),WS),b=margins(w=>cm(Cc(w,kp(),kd()),Gtrue(w)),WS);
+ const f=m=>m.pm==null?'–':`${m.pm.toFixed(0)}° / ${m.gm==null?'∞':m.gm.toFixed(1)} dB`;$('mp').textContent=f(a);$('mt').textContent=f(b);
+ const okP=a.pm>=45&&(a.gm==null||a.gm>=6),okT=b.pm>=45&&(b.gm==null||b.gm>=6)&&b.pm>0;
+ const st=$('bstat');st.className='status '+(okT?'':'warn');
+ st.textContent=okT?'Meets spec on the real aircraft. Ready for a flight test card.':okP?'Looks great on the model, misses spec on the real aircraft.':b.pm<=0?'Unstable on the real aircraft.':'Misses spec on both.';return{a,b}}
+$('bkp').oninput=$('bkd').oninput=()=>bdraw();
+bf.addEventListener('pointermove',e=>{const rc=bf.getBoundingClientRect();hx=e.clientX-rc.left;bdraw()});bf.addEventListener('pointerleave',()=>{hx=null;bdraw()});
+function bdraw(){const W=bf.clientWidth,H=bf.clientHeight,dpr=devicePixelRatio||1;
+ if(bc.width!==Math.round(W*dpr)||bc.height!==Math.round(H*dpr)){bc.width=Math.round(W*dpr);bc.height=Math.round(H*dpr)}
+ bx.setTransform(dpr,0,0,dpr,0,0);bx.clearRect(0,0,W,H);
+ const ink=col('--ink'),mute=col('--mute'),line=col('--line'),or='#ff4f1a',narrow=W<520;
+ const L=narrow?40:54,Rr=14,T=60,gap=26,mh=(H-T-gap-34)*.55,ph=(H-T-gap-34)*.45,mT=T,pT=T+mh+gap;
+ const X=w=>L+(Math.log(w/W0)/Math.log(W1/W0))*(W-L-Rr),Xi=x=>W0*Math.pow(W1/W0,(x-L)/(W-L-Rr));
+ const MR=tab==='id'?[-50,30]:[-50,40],PR=[-360,0];
+ const Ym=v=>mT+(MR[1]-v)/(MR[1]-MR[0])*mh,Yp=v=>pT+(PR[1]-v)/(PR[1]-PR[0])*ph;
+ bx.font='12px "IBM Plex Mono",monospace';bx.lineWidth=1;
+ for(const dec of[1,10,100])for(let k=1;k<10;k++){const w=dec*k*(dec===1&&k===1?1:1);if(w<W0||w>W1)continue;const x=X(w);bx.strokeStyle=line;bx.globalAlpha=k===1?1:.45;bx.beginPath();bx.moveTo(x,mT);bx.lineTo(x,mT+mh);bx.moveTo(x,pT);bx.lineTo(x,pT+ph);bx.stroke();bx.globalAlpha=1;
+  if(k===1){bx.fillStyle=mute;bx.textAlign='center';bx.fillText(String(w),x,pT+ph+16)}}
+ bx.textAlign='center';bx.fillStyle=mute;bx.fillText('frequency, rad/s',L+(W-L)/2,pT+ph+30);
+ bx.textAlign='right';for(let v=MR[0];v<=MR[1];v+=narrow?20:10){bx.strokeStyle=line;bx.beginPath();bx.moveTo(L,Ym(v));bx.lineTo(W-Rr,Ym(v));bx.stroke();bx.fillText(v,L-6,Ym(v)+4)}
+ for(let v=PR[0];v<=PR[1];v+=narrow?180:90){bx.strokeStyle=line;bx.beginPath();bx.moveTo(L,Yp(v));bx.lineTo(W-Rr,Yp(v));bx.stroke();bx.fillText(v+'°',L-6,Yp(v)+4)}
+ bx.textAlign='left';bx.fillStyle=mute;bx.fillText('magnitude, dB',L+6,mT-8);bx.fillText('phase',L+6,pT-8);
+ const clipM=()=>{bx.save();bx.beginPath();bx.rect(L,mT,W-L-Rr,mh);bx.clip()},clipP=()=>{bx.save();bx.beginPath();bx.rect(L,pT,W-L-Rr,ph);bx.clip()};
+ const curve=(gf,colr,wd,dash)=>{const m=WS.map(w=>magdb(gf(w))),p=phs(gf,WS);bx.strokeStyle=colr;bx.lineWidth=wd;bx.setLineDash(dash||[]);
+  clipM();bx.beginPath();WS.forEach((w,i)=>i?bx.lineTo(X(w),Ym(m[i])):bx.moveTo(X(w),Ym(m[i])));bx.stroke();bx.restore();
+  clipP();bx.beginPath();WS.forEach((w,i)=>i?bx.lineTo(X(w),Yp(p[i])):bx.moveTo(X(w),Yp(p[i])));bx.stroke();bx.restore();bx.setLineDash([])};
+ let hv=null;
+ if(tab==='id'){$('btag').textContent='Fig. 1 · roll attitude / stick, identification';
+  curve(Gphys,mute,2,[7,5]);if(showC)curve(Gtrue,or,2.5);
+  const lim=W0*Math.pow(W1/W0,0)+0,shown=DATA.filter(d=>Math.log(d.w/0.5)/Math.log(120)<=swp);
+  for(const d of shown){bx.globalAlpha=d.coh>=.6?1:.25;bx.fillStyle=ink;bx.beginPath();bx.arc(X(d.w),Ym(d.m),3.2,0,7);bx.fill();if(d.p>=PR[0]){bx.beginPath();bx.arc(X(d.w),Yp(d.p),3.2,0,7);bx.fill()}}bx.globalAlpha=1;
+  if(swp<1){const x=X(0.5*Math.pow(120,swp));bx.strokeStyle=or;bx.lineWidth=2;bx.beginPath();bx.moveTo(x,mT);bx.lineTo(x,pT+ph);bx.stroke()}
+  hv=[['physics',Gphys]].concat(showC?[['corrected',Gtrue]]:[])}
+ else{const {a,b}=design();$('btag').textContent='Fig. 1 · broken-loop response, roll attitude';
+  const Lp=w=>cm(Cc(w,kp(),kd()),Gphys(w)),Lt=w=>cm(Cc(w,kp(),kd()),Gtrue(w));
+  bx.strokeStyle=mute;bx.setLineDash([2,4]);bx.beginPath();bx.moveTo(L,Ym(0));bx.lineTo(W-Rr,Ym(0));bx.moveTo(L,Yp(-180));bx.lineTo(W-Rr,Yp(-180));bx.stroke();bx.setLineDash([]);
+  curve(Lp,mute,2,[7,5]);curve(Lt,ink,2.5);
+  bx.strokeStyle=or;bx.fillStyle=or;bx.lineWidth=2;bx.font='500 12px "IBM Plex Mono",monospace';
+  if(b.wc){const x=X(b.wc);bx.setLineDash([3,3]);bx.beginPath();bx.moveTo(x,Ym(0));bx.lineTo(x,Yp(-180+b.pm));bx.stroke();bx.setLineDash([]);
+   bx.beginPath();bx.moveTo(x,Yp(-180));bx.lineTo(x,Yp(-180+b.pm));bx.stroke();bx.fillText(`PM ${b.pm.toFixed(0)}°`,x+6,(Yp(-180)+Yp(-180+b.pm))/2+4)}
+  if(b.w180&&b.gm!=null){const x=X(b.w180);bx.beginPath();bx.moveTo(x,Ym(0));bx.lineTo(x,Ym(-b.gm));bx.stroke();bx.fillText(`GM ${b.gm.toFixed(1)} dB`,x+6,(Ym(0)+Ym(-b.gm))/2+4)}
+  hv=[['model',Lp],['aircraft',Lt]]}
+ if(hx!=null&&hx>L&&hx<W-Rr){const w=Xi(hx);bx.strokeStyle=mute;bx.lineWidth=1;bx.beginPath();bx.moveTo(hx,mT);bx.lineTo(hx,pT+ph);bx.stroke();
+  const txt=[`${w.toFixed(w<10?2:1)} rad/s`].concat(hv.map(([n,gf])=>`${n} ${magdb(gf(w)).toFixed(1)} dB`));
+  bx.font='12px "IBM Plex Mono",monospace';const tw=Math.max(...txt.map(t=>bx.measureText(t).width))+14,tx=hx+tw+10>W?hx-tw-6:hx+6;
+  bx.fillStyle=col('--panel');bx.globalAlpha=.92;bx.fillRect(tx,mT+4,tw,txt.length*16+8);bx.globalAlpha=1;bx.fillStyle=ink;txt.forEach((t,i)=>bx.fillText(t,tx+7,mT+20+i*16))}}
+setTab('id');swp=0;swT=performance.now();if(reduce)swp=1;else{new IntersectionObserver((es,ob)=>{if(es[0].isIntersecting){swT=performance.now();requestAnimationFrame(sanim);ob.disconnect()}},{threshold:.4}).observe(bf)}
+const bro=new ResizeObserver(bdraw);bro.observe(bf);
+}
+}
+</script>

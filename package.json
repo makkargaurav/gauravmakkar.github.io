@@ -1,0 +1,15 @@
+{
+  "name": "gauravmakkar-site",
+  "type": "module",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/mdx": "4.3.13",
+    "astro": "5.18.2"
+  }
+}

@@ -1,0 +1,25 @@
+---
+title: What a Bode plot tells you that a step response hides
+description: A step response is one picture of one input. A frequency response is the whole conversation between the stick and the aircraft.
+date: 2026-11-30
+minutes: 6
+tags: [Frequency domain, Flight test]
+featured: true
+---
+import BodeFigure from '../../components/BodeFigure.astro';
+
+A step response is one picture of one input. A frequency response is the whole conversation between the stick and the aircraft: how much the aircraft answers at each frequency, and how late.
+
+Try it in two steps below. First, **identify** the aircraft from a frequency sweep and see where the physics model falls short. Then **design** a loop on that model and check it against the aircraft that actually flies.
+
+<BodeFigure />
+
+## What to look for
+
+**Coherence before anything else.** A sweep only tells the truth where the output is actually caused by the input. At the low end, gusts and drift dominate. At the high end, the response sinks into sensor noise. Those points fade out in the figure, and they should carry little weight in any fit.
+
+**Where the physics model drifts.** A low-order model usually gets the slope right through the middle of the band. It misses at higher frequency, where motor lag, transport delay and structural or rotor modes add phase loss that the model never knew about. That gap is exactly where learning-based corrections earn their keep.
+
+**Margins on the aircraft, not the model.** In the Design step, the default gains look excellent on the physics model and fall short on the real aircraft. Nothing about the controller changed. The extra phase loss at crossover simply ate the margin. Bring the gains down until the real aircraft meets 45° of phase margin and 6 dB of gain margin.
+
+A step response would show you that the second design rings more. The Bode plot tells you why, and how much room you have before it rings for real.

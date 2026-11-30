@@ -1,0 +1,22 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getCollection, render } from 'astro:content';
+import { u } from '../../lib/u.js';
+export async function getStaticPaths() {
+  const posts = await getCollection('notebook', p => import.meta.env.DEV || !p.data.draft);
+  return posts.map(p => ({ params: { slug: p.id }, props: { post: p } }));
+}
+const { post } = Astro.props;
+const { Content } = await render(post);
+const fmt = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+---
+<Base title={`${post.data.title} · Gaurav Makkar`} description={post.data.description}>
+<article class="band"><div class="wrap">
+ <a class="back" href={u('notebook/')}>← Notebook</a>
+ <header class="post-head">
+  <p class="mono rmeta">{post.data.draft ? 'Draft · ' : ''}{fmt(post.data.date)} · {post.data.minutes} min read · {post.data.tags.join(', ')}</p>
+  <h1>{post.data.title}</h1>
+ </header>
+ <div class="prose"><Content /></div>
+</div></article>
+</Base>

@@ -1,0 +1,87 @@
+---
+---
+<div class="inst">
+  <div class="fig" id="mfig" role="application" aria-label="Top view of a multirotor. Click a rotor to fail or restore it." tabindex="0">
+   <canvas id="mcv"></canvas>
+   <div class="tag mono" id="mtag">TP-04 · motor-out control allocation</div>
+  </div>
+  <div class="side">
+   <h3>Airframe</h3>
+   <div class="seg three" id="fr" role="group" aria-label="Airframe layout"><button data-k="quad">Quad</button><button data-k="hex">Hex PNPNPN</button><button data-k="hexft">Hex PPNNPN</button></div>
+   <p class="status" id="mstat" aria-live="polite"></p>
+   <div class="read">
+    <div><span>Thrust margin</span><strong id="mm">–</strong></div>
+    <div><span>Motors out</span><strong id="mo">–</strong></div>
+   </div>
+   <div class="bars" id="yaw"></div>
+   <div class="motors" id="mbars"></div>
+   <div class="btns"><button id="mrest">Restore all motors</button></div>
+   <p class="hint">Thrust-to-weight of 2. Thrust, roll and pitch take priority over yaw. P and N are the rotor spin directions.</p>
+  </div>
+ </div>
+<script is:inline>
+{
+{
+const mf=$('mfig'),mc=$('mcv'),mx=mc.getContext('2d');
+function mkFrame(kind){const n=kind==='quad'?4:6,off=Math.PI/n,dirs=kind==='quad'?[1,-1,1,-1]:kind==='hexft'?[1,1,-1,-1,1,-1]:[1,-1,1,-1,1,-1];
+ const R=[];for(let i=0;i<n;i++){const a=-Math.PI/2+off+i*2*Math.PI/n;R.push({x:Math.cos(a),y:Math.sin(a),s:dirs[i]})}return{n,R,tmax:2/n}}
+const WT=[30,30,30,1],KY=0.25;
+function allocate(F,failed,v){const n=F.n,B=[F.R.map(()=>1),F.R.map(r=>r.y),F.R.map(r=>-r.x),F.R.map(r=>r.s*KY)];
+ let t=F.R.map((_,i)=>failed[i]?0:1/n),y=t.slice(),tk=1;const lr=1/(WT.reduce((a,b)=>a+b,0)*n*1.2);
+ for(let it=0;it<4000;it++){const res=B.map(row=>row.reduce((a,b,i)=>a+b*y[i],0)).map((o,j)=>o-v[j]);const tn=t.slice();
+  for(let i=0;i<n;i++){if(failed[i]){tn[i]=0;continue}let g=0;for(let j=0;j<4;j++)g+=WT[j]*res[j]*B[j][i];tn[i]=Math.max(0,Math.min(F.tmax,y[i]-lr*g))}
+  const tk1=(1+Math.sqrt(1+4*tk*tk))/2;for(let i=0;i<n;i++)y[i]=tn[i]+(tk-1)/tk1*(tn[i]-t[i]);t=tn;tk=tk1}
+ const out=B.map(row=>row.reduce((a,b,i)=>a+b*t[i],0));return{t,out,res:out.map((o,j)=>o-v[j])}}
+let kind='hex',F=mkFrame(kind),failed=[],A=null,yawN=[0,0],yawA=[0,0],psi=0,spin=0,blade=0,hov=-1;
+function solve(){A=allocate(F,failed,[1,0,0,0]);const nf=[];
+ yawA=[allocate(F,failed,[1,0,0,1]).out[3],-allocate(F,failed,[1,0,0,-1]).out[3]];
+ if(!yawN[0]){yawN=[allocate(F,[],[1,0,0,1]).out[3],-allocate(F,[],[1,0,0,-1]).out[3]]}
+ const nOut=failed.filter(Boolean).length,att=Math.hypot(A.res[0],A.res[1],A.res[2]),yr=A.res[3];
+ spin=Math.abs(yr)>.01?Math.sign(yr)*Math.min(6,Math.abs(yr)*40):0;
+ let st,cls='';
+ if(att>.01){st='Cannot hold hover. It comes down.';cls='bad'}
+ else if(Math.abs(yr)>.01){st='Hover held, heading lost. It spins.';cls='warn'}
+ else if(Math.min(yawA[0],yawA[1])<.15*Math.min(yawN[0],yawN[1])){st='Hover and heading held, but it can barely yaw one way.';cls='warn'}
+ else st=nOut?'Hover and heading held.':'All motors healthy.';
+ const sEl=$('mstat');sEl.textContent=st;sEl.className='status '+cls;
+ const avail=F.R.reduce((a,_,i)=>a+(failed[i]?0:F.tmax),0);$('mm').textContent=Math.max(0,(avail-1)*100).toFixed(0)+'%';$('mo').textContent=nOut+' of '+F.n;
+ const yp=v=>Math.max(0,v/yawN[0]*100);
+ $('yaw').innerHTML='<p>Yaw authority left, in each direction</p>'+[['Clockwise',yawA[0]],['Anticlockwise',yawA[1]]].map(([l,v])=>`<div><span>${l}</span><i><b style="width:${Math.min(100,yp(v)).toFixed(0)}%"></b></i><em>${yp(v).toFixed(0)}%</em></div>`).join('');
+ $('mbars').innerHTML=A.t.map((t,i)=>`<div class="${failed[i]?'off':t>=F.tmax-1e-3?'sat':''}"><span>M${i+1} ${F.R[i].s>0?'P':'N'}</span><i><b style="height:${(t/F.tmax*100).toFixed(0)}%"></b></i><em>${failed[i]?'out':(t/F.tmax*100).toFixed(0)+'%'}</em></div>`).join('')}
+function setKind(k){kind=k;F=mkFrame(k);failed=[];yawN=[0,0];psi=0;for(const b of document.querySelectorAll('#fr button'))b.setAttribute('aria-pressed',b.dataset.k===k);solve()}
+for(const b of document.querySelectorAll('#fr button'))b.onclick=()=>setKind(b.dataset.k);
+$('mrest').onclick=()=>{failed=[];psi=0;solve()};
+function geom(){const W=mf.clientWidth,H=mf.clientHeight,R=Math.min(W,H)*.3;return{W,H,R,cx:W/2,cy:H/2+8}}
+function rotorAt(e){const g=geom(),r=mf.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+ for(let i=0;i<F.n;i++){const a=Math.atan2(F.R[i].y,F.R[i].x)+psi,x=g.cx+g.R*Math.cos(a),y=g.cy+g.R*Math.sin(a);if(Math.hypot(px-x,py-y)<g.R*.42)return i}return -1}
+mf.addEventListener('click',e=>{const i=rotorAt(e);if(i<0)return;failed[i]=!failed[i];if(failed.filter(Boolean).length>=F.n-1&&failed[i]){failed[i]=false;return}solve()});
+mf.addEventListener('pointermove',e=>{hov=rotorAt(e);mf.style.cursor=hov>=0?'pointer':'default'});
+mf.addEventListener('keydown',e=>{const d=+e.key;if(d>=1&&d<=F.n){failed[d-1]=!failed[d-1];solve()}});
+let mvis=true;new IntersectionObserver(es=>{mvis=es[0].isIntersecting}).observe(mf);
+function mdraw(dtm){const g=geom(),dpr=devicePixelRatio||1;
+ if(mc.width!==Math.round(g.W*dpr)||mc.height!==Math.round(g.H*dpr)){mc.width=Math.round(g.W*dpr);mc.height=Math.round(g.H*dpr)}
+ mx.setTransform(dpr,0,0,dpr,0,0);mx.clearRect(0,0,g.W,g.H);
+ const ink=col('--ink'),mute=col('--mute'),line=col('--line'),panel=col('--panel'),or='#ff4f1a';
+ if(!reduce){psi+=spin*dtm;blade+=dtm*30}
+ mx.strokeStyle=line;mx.lineWidth=1;for(let r=1;r<=3;r++){mx.beginPath();mx.arc(g.cx,g.cy,g.R*.5*r,0,7);mx.stroke()}
+ mx.setLineDash([4,6]);mx.beginPath();mx.moveTo(g.cx,g.cy-g.R*1.6);mx.lineTo(g.cx,g.cy+g.R*1.6);mx.moveTo(g.cx-g.R*1.6,g.cy);mx.lineTo(g.cx+g.R*1.6,g.cy);mx.stroke();mx.setLineDash([]);
+ const rr=g.R*.4;
+ for(let i=0;i<F.n;i++){const a=Math.atan2(F.R[i].y,F.R[i].x)+psi;mx.strokeStyle=ink;mx.lineWidth=Math.max(4,g.R*.06);mx.beginPath();mx.moveTo(g.cx,g.cy);mx.lineTo(g.cx+g.R*Math.cos(a),g.cy+g.R*Math.sin(a));mx.stroke()}
+ mx.fillStyle=ink;mx.beginPath();mx.arc(g.cx,g.cy,g.R*.22,0,7);mx.fill();
+ mx.fillStyle=or;mx.beginPath();mx.moveTo(g.cx+g.R*.17*Math.cos(psi-Math.PI/2),g.cy+g.R*.17*Math.sin(psi-Math.PI/2));
+ for(const d of[2.5,-2.5])mx.lineTo(g.cx+g.R*.1*Math.cos(psi-Math.PI/2+d),g.cy+g.R*.1*Math.sin(psi-Math.PI/2+d));mx.fill();
+ for(let i=0;i<F.n;i++){const a=Math.atan2(F.R[i].y,F.R[i].x)+psi,x=g.cx+g.R*Math.cos(a),y=g.cy+g.R*Math.sin(a),t=A.t[i]/F.tmax,off=failed[i];
+  mx.fillStyle=panel;mx.beginPath();mx.arc(x,y,rr,0,7);mx.fill();
+  if(!off){mx.fillStyle=`rgba(255,79,26,${(0.1+t*.35).toFixed(3)})`;mx.beginPath();mx.moveTo(x,y);mx.arc(x,y,rr,-Math.PI/2,-Math.PI/2+t*2*Math.PI);mx.closePath();mx.fill()}
+  mx.strokeStyle=off?or:(t>=.999?or:(i===hov?ink:mute));mx.lineWidth=off||t>=.999?2.5:1.5;mx.setLineDash(off?[5,4]:[]);mx.beginPath();mx.arc(x,y,rr,0,7);mx.stroke();mx.setLineDash([]);
+  if(off){mx.strokeStyle=or;mx.lineWidth=3;const q=rr*.45;mx.beginPath();mx.moveTo(x-q,y-q);mx.lineTo(x+q,y+q);mx.moveTo(x-q,y+q);mx.lineTo(x+q,y-q);mx.stroke()}
+  else{const b=blade*F.R[i].s*(0.4+t);mx.strokeStyle=ink;mx.lineWidth=2;mx.globalAlpha=.7;mx.beginPath();for(const k of[0,Math.PI]){mx.moveTo(x,y);mx.lineTo(x+rr*.9*Math.cos(b+k),y+rr*.9*Math.sin(b+k))}mx.stroke();mx.globalAlpha=1}
+  mx.fillStyle=off?or:ink;mx.font=`500 ${Math.max(11,Math.min(14,rr*.3))}px "IBM Plex Mono",monospace`;mx.textAlign='center';
+  const lx=g.cx+(g.R+rr+14)*Math.cos(a),ly=g.cy+(g.R+rr+14)*Math.sin(a)+4;mx.fillText(off?`M${i+1} out`:`M${i+1} ${Math.round(t*100)}%`,lx,ly)}
+ mx.textAlign='left'}
+setKind('hex');
+let ml=performance.now();function mloop(now){const d=Math.min(.05,(now-ml)/1000);ml=now;if(mvis)mdraw(d);requestAnimationFrame(mloop)}
+const mro=new ResizeObserver(()=>mdraw(0));mro.observe(mf);requestAnimationFrame(mloop);
+}
+}
+</script>

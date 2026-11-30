@@ -1,0 +1,24 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getCollection } from 'astro:content';
+import { u } from '../../lib/u.js';
+const posts = (await getCollection('notebook', p => import.meta.env.DEV || !p.data.draft)).sort((a, b) => b.data.date - a.data.date);
+const fmt = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+---
+<Base title="Notebook · Gaurav Makkar" description="Notes on flight controls, system identification, machine learning and flight test.">
+<section class="band"><div class="wrap">
+ <a class="back" href={u('/')}>← Home</a>
+ <h1>Notebook</h1>
+ <p class="lede" style="margin:12px 0 28px">Short notes from the test site and the desk. Some posts come with a figure you can play with.</p>
+ <div class="posts">
+  {posts.map(p => (
+   <article class="post">
+    <p class="mono rmeta">{p.data.draft ? 'Draft · ' : ''}{fmt(p.data.date)} · {p.data.minutes} min read</p>
+    <h3><a class="plink" href={u(`notebook/${p.id}/`)}>{p.data.title}</a></h3>
+    <p>{p.data.description}</p>
+    <p class="tags">{p.data.tags.map(t => <span class="pill">{t}</span>)}</p>
+   </article>
+  ))}
+ </div>
+</div></section>
+</Base>
